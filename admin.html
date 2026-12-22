@@ -71,7 +71,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--destaque)}
     <section id="secaoCadastrar">
       <h1 id="tituloForm">Cadastrar peça</h1>
       <p class="sub">A peça entra na vitrine na hora, neste aparelho. WhatsApp da loja: <b style="color:var(--texto)">(83) 99170-6151</b> — pra trocar o número, é a constante <code>LOJA_WHATSAPP</code> no topo do <code>index.html</code>.</p>
-      <div class="aviso">As peças marcadas como <b>exemplo</b> são demonstração. Cadastra teu estoque real e apaga os exemplos na aba "Minhas peças". Atenção: os cadastros ficam salvos neste navegador (rascunho local) até a loja ganhar banco de dados — usa "Exportar JSON" pra guardar uma cópia.</div>
+      <div class="aviso">As peças marcadas como <b>exemplo</b> são demonstração: na aba "Minhas peças" tu pode <b>editar</b> ou <b>excluir</b> qualquer uma delas, igual às tuas peças. Atenção: enquanto a loja não tem banco de dados, as alterações ficam salvas <b>só neste aparelho</b> (rascunho local). Pra valer pra todo mundo na vitrine, toca em <b>"Publicar alterações"</b> na aba "Minhas peças" e envia a mensagem pronta pro Alisson pelo WhatsApp — ele publica pra ti.</div>
       <form id="form" onsubmit="return salvar(event)">
         <div class="campo largo"><label>Nome da peça</label><input id="fNome" required placeholder="Ex.: Pastilha de freio dianteira CG 160"></div>
         <div class="campo"><label>Preço (R$)</label><input id="fPreco" required inputmode="decimal" placeholder="49,90"></div>
@@ -99,6 +99,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--destaque)}
       <input class="busca" id="buscaLista" type="search" placeholder="Buscar nas peças…" oninput="renderizarLista()">
       <div class="lista" id="lista"></div>
       <div class="acoes" style="margin-top:22px">
+        <button class="btn" onclick="publicarAlteracoes()">Publicar alterações</button>
         <button class="btn btn-ghost" onclick="exportarJSON()">Exportar JSON</button>
       </div>
     </section>
@@ -109,6 +110,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--destaque)}
 var CHAVE = "moto-jefferson-produtos-v1";
 var CHAVE_OCULTOS = "moto-jefferson-exemplos-ocultos-v1";
 var editando = null; /* nome original da peça em edição */
+var editandoExemplo = null; /* nome do exemplo sendo editado: ao salvar vira peça dele e o exemplo some */
+var exemplosCache = []; /* peças de exemplo lidas do index.html */
 var fotoArquivo = "";
 
 function painel(){ try{ return JSON.parse(localStorage.getItem(CHAVE) || "[]"); }catch(e){ return []; } }
@@ -150,19 +153,24 @@ function salvar(evento){
   if(editando){
     var i = lista.findIndex(function(p){ return p.nome === editando; });
     if(i >= 0) lista[i] = peca; else lista.unshift(peca);
+  } else if(editandoExemplo){
+    /* exemplo editado vira peça dele e o exemplo original é ocultado */
+    lista = lista.filter(function(p){ return p.nome !== peca.nome; });
+    lista.unshift(peca);
+    ocultarExemplo(editandoExemplo);
   } else {
     lista.unshift(peca);
   }
   salvarPainel(lista);
   cancelarEdicao();
-  alert("Peça salva na vitrine ✓");
+  alert("Peça salva neste aparelho ✓ Pra valer pra todo mundo, toca em \"Publicar alterações\" e envia pro Alisson.");
   mostrar("lista");
   return false;
 }
 function editar(nome){
   var p = painel().filter(function(x){ return x.nome === nome; })[0];
   if(!p) return;
-  editando = nome; fotoArquivo = "";
+  editando = nome; editandoExemplo = null; fotoArquivo = "";
   document.getElementById("tituloForm").textContent = "Editar peça";
   document.getElementById("btnSalvar").textContent = "Salvar alterações";
   document.getElementById("btnCancelar").classList.remove("oculto");
@@ -175,8 +183,28 @@ function editar(nome){
   mostrarPrevia(p.foto);
   mostrar("cadastrar");
 }
+function editarExemplo(idx){
+  var p = exemplosCache[idx];
+  if(!p) return;
+  editando = null; editandoExemplo = p.nome; fotoArquivo = "";
+  document.getElementById("tituloForm").textContent = "Editar peça de exemplo";
+  document.getElementById("btnSalvar").textContent = "Salvar alterações";
+  document.getElementById("btnCancelar").classList.remove("oculto");
+  document.getElementById("fNome").value = p.nome;
+  document.getElementById("fPreco").value = String(p.preco).replace(".",",");
+  document.getElementById("fEstoque").value = p.estoque;
+  document.getElementById("fCategoria").value = p.categoria;
+  document.getElementById("fFoto").value = (p.foto && p.foto.indexOf("data:") !== 0) ? p.foto : "";
+  document.getElementById("fDesc").value = p.desc || "";
+  mostrarPrevia(p.foto);
+  mostrar("cadastrar");
+}
+function ocultarExemplo(nome){
+  var lista = ocultos();
+  if(lista.indexOf(nome) < 0){ lista.push(nome); localStorage.setItem(CHAVE_OCULTOS, JSON.stringify(lista)); }
+}
 function cancelarEdicao(){
-  editando = null; fotoArquivo = "";
+  editando = null; editandoExemplo = null; fotoArquivo = "";
   document.getElementById("form").reset();
   document.getElementById("tituloForm").textContent = "Cadastrar peça";
   document.getElementById("btnSalvar").textContent = "Cadastrar na vitrine";
@@ -188,17 +216,18 @@ function excluir(nome){
   salvarPainel(painel().filter(function(p){ return p.nome !== nome; }));
   renderizarLista();
 }
-function excluirExemplo(nome){
-  if(!confirm("Apagar o exemplo \"" + nome + "\"?")) return;
-  var lista = ocultos(); lista.push(nome);
-  localStorage.setItem(CHAVE_OCULTOS, JSON.stringify(lista));
+function excluirExemplo(idx){
+  var p = exemplosCache[idx];
+  if(!p) return;
+  if(!confirm("Excluir \"" + p.nome + "\" da vitrine?")) return;
+  ocultarExemplo(p.nome);
   renderizarLista();
 }
 function renderizarLista(){
   var busca = document.getElementById("buscaLista").value.trim().toLowerCase();
   var minhas = painel();
   document.getElementById("resumoLista").textContent =
-    minhas.length + " peça(s) cadastrada(s) por ti + exemplos da vitrine. Exemplo apagado some só neste aparelho.";
+    minhas.length + " peça(s) cadastrada(s) por ti + exemplos da vitrine. Editar ou excluir vale neste aparelho; pra valer pra todo mundo, toca em \"Publicar alterações\" e envia pro Alisson.";
   var html = minhas.filter(function(p){ return !busca || p.nome.toLowerCase().indexOf(busca) >= 0; }).map(function(p){
     return '<div class="item"><img src="' + escapar(p.foto) + '" alt="">' +
       '<div><h3>' + escapar(p.nome) + '</h3><div class="meta">' + escapar(p.categoria) + ' · ' + formatarPreco(p.preco) + ' · estoque ' + p.estoque + '</div></div>' +
@@ -208,21 +237,37 @@ function renderizarLista(){
   fetch("index.html").then(function(r){ return r.text(); }).then(function(texto){
     var m = texto.match(/var PRODUTOS = (\[[\s\S]*?\n\]);/);
     var exemplos = [];
-    try{ exemplos = JSON.parse(m[1].replace(/(\w+):/g,'"$1":')); }catch(e){}
+    try{ exemplos = Function("return " + m[1])(); }catch(e){}
+    exemplosCache = exemplos;
     var escondidos = ocultos();
-    var visiveis = exemplos.filter(function(p){
-      return escondidos.indexOf(p.nome) < 0 && (!busca || p.nome.toLowerCase().indexOf(busca) >= 0);
+    var visiveis = exemplos.map(function(p, idx){ return {peca:p, idx:idx}; }).filter(function(x){
+      return escondidos.indexOf(x.peca.nome) < 0 && (!busca || x.peca.nome.toLowerCase().indexOf(busca) >= 0);
     });
-    document.getElementById("lista").innerHTML = html + visiveis.map(function(p){
+    document.getElementById("lista").innerHTML = html + visiveis.map(function(x){
+      var p = x.peca;
       return '<div class="item"><img src="' + escapar(p.foto) + '" alt="">' +
         '<div><h3>' + escapar(p.nome) + ' <span class="selo-exemplo">exemplo</span></h3>' +
         '<div class="meta">' + escapar(p.categoria) + ' · ' + formatarPreco(p.preco) + ' · estoque ' + p.estoque + '</div></div>' +
-        '<div class="botoes"><button class="excluir" onclick="excluirExemplo(\'' + escapar(p.nome).replace(/'/g,"\\'") + '\')">Apagar exemplo</button></div></div>';
+        '<div class="botoes"><button onclick="editarExemplo(' + x.idx + ')">Editar</button>' +
+        '<button class="excluir" onclick="excluirExemplo(' + x.idx + ')">Excluir</button></div></div>';
     }).join("");
   }).catch(function(){ document.getElementById("lista").innerHTML = html; });
 }
+function dadosPublicacao(){
+  return {loja:"Jefferson Motos", pecasCadastradas:painel(), exemplosRemovidos:ocultos()};
+}
+function publicarAlteracoes(){
+  var mensagem = "Olá, Alisson! Atualizei as peças da Jefferson Motos no painel. Publica pra mim, por favor?\n\n" +
+    JSON.stringify(dadosPublicacao(), null, 2);
+  var link = "https://wa.me/5583993323222?text=" + encodeURIComponent(mensagem);
+  if(link.length > 8000){
+    alert("Tem foto enviada do aparelho e a mensagem ficou grande demais pro WhatsApp. Usa \"Exportar JSON\" e manda o arquivo pro Alisson.");
+    return;
+  }
+  window.open(link, "_blank");
+}
 function exportarJSON(){
-  var blob = new Blob([JSON.stringify(painel(), null, 2)], {type:"application/json"});
+  var blob = new Blob([JSON.stringify(dadosPublicacao(), null, 2)], {type:"application/json"});
   var a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = "jefferson-motos-produtos.json";
